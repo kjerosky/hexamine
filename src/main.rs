@@ -1,3 +1,28 @@
-fn main() {
-    println!("Hello, world!");
+mod app;
+
+use std::{env, path::Path, process::ExitCode};
+
+use crate::app::App;
+
+fn main() -> ExitCode {
+    let args: Vec<String> = env::args().collect();
+    if args.len() != 2 {
+        eprintln!("Usage: {} FILE_PATH", args[0]);
+        return ExitCode::FAILURE;
+    }
+
+    let file_path = &args[1];
+    let path = Path::new(file_path);
+    if !path.exists() {
+        eprintln!("[ERROR] \"{file_path}\" does not exist!");
+        return ExitCode::FAILURE;
+    } else if !path.is_file() {
+        eprintln!("[ERROR] \"{file_path}\" is not a file!");
+        return ExitCode::FAILURE;
+    }
+
+    match App::start(file_path) {
+        Ok(_) => ExitCode::SUCCESS,
+        _ => ExitCode::FAILURE,
+    }
 }

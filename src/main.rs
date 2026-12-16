@@ -11,6 +11,10 @@ fn main() -> ExitCode {
         return ExitCode::FAILURE;
     }
 
+    let program_path = &args[0];
+    let program_file_name = Path::new(program_path).file_name().unwrap();
+    let program_file_name = program_file_name.to_str().unwrap();
+
     let file_path = &args[1];
     let path = Path::new(file_path);
     if !path.exists() {
@@ -21,7 +25,7 @@ fn main() -> ExitCode {
         return ExitCode::FAILURE;
     }
 
-    match App::start(file_path) {
+    match App::start(program_file_name, file_path) {
         Ok(_) => ExitCode::SUCCESS,
         _ => ExitCode::FAILURE,
     }

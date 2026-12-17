@@ -1,7 +1,7 @@
 use std::{io, path::Path};
 
 use crossterm::event::{self, KeyCode};
-use ratatui::{DefaultTerminal, Frame, layout::{Constraint, Direction, Layout, Rect}, style::{Modifier, Style}, text::Line, widgets::{Block, Paragraph, Row, Table, TableState}};
+use ratatui::{DefaultTerminal, Frame, layout::{Constraint, Direction, Layout, Rect}, style::{Modifier, Style}, text::Line, widgets::{Block, Row, Table, TableState}};
 
 pub struct App {
     program_file_name: String,
@@ -10,6 +10,7 @@ pub struct App {
     is_running: bool,
     selected_row: usize,
     selected_col: usize,
+    fake_file_contents: Vec<u8>,
 }
 
 impl App {
@@ -25,6 +26,7 @@ impl App {
             is_running: true,
             selected_row: 0,
             selected_col: 0,
+            fake_file_contents: (0..4096).map(|i| (i % 256) as u8).collect(),
         };
 
         ratatui::run(|terminal| app.run(terminal))
@@ -46,7 +48,7 @@ impl App {
     fn render(&mut self, frame: &mut Frame) {
         //todo cleanup and do a real implementation from the file content
         let area = frame.area();
-        let clamped_area = Rect::new(area.x, area.y, area.width, area.height.min(35));
+        let clamped_area = Rect::new(area.x, area.y, area.width, area.height.min(256));
 
         let main_block = Block::bordered()
             .title(Line::from(format!(" {} - {} ", self.program_file_name, self.file_name)).centered());
@@ -61,6 +63,12 @@ impl App {
             ])
             .split(main_block.inner(clamped_area));
 
+        //todo use the correct starting address here
+        let focused_address: usize = 0;
+        let starting_address = focused_address & (!0b1111);
+        let table_rows = layout[2].height as usize;
+        let table_contents = self.get_table_contents(starting_address, table_rows);
+
         // We need this extra inner layout so we can right-align the address table.
         let [_, address_area] = Layout::default()
             .direction(Direction::Horizontal)
@@ -70,20 +78,12 @@ impl App {
             ])
             .areas(layout[0]);
 
-        let address_rows = [
-            Row::new(["00000000:"]),
-            Row::new(["00000010:"]),
-            Row::new(["00000020:"]),
-        ];
+        let address_rows = self.generate_address_rows(starting_address, table_rows);
         let address_widths = [Constraint::Length(9)];
 
         let address_table = Table::new(address_rows, address_widths);
 
-        let hex_rows = [
-            Row::new(["00", "01", "02", "03", "04", "05", "06", "07", "08", "09", "0A", "0B", "0C", "0D", "0E", "0F"]),
-            Row::new(["10", "11", "12", "13", "14", "15", "16", "17", "18", "19", "1A", "1B", "1C", "1D", "1E", "1F"]),
-            Row::new(["20", "21", "22", "23", "24", "25", "26", "27", "28", "29", "2A", "2B", "2C", "2D", "2E", "2F"]),
-        ];
+        let hex_rows = self.convert_table_contents_to_hex_rows(table_contents);
         let hex_widths: Vec<Constraint> = (0..16).map(|_| {
             Constraint::Length(2)
         }).collect();
@@ -94,11 +94,7 @@ impl App {
         let mut hex_table_state = TableState::default()
             .with_selected_cell((self.selected_row, self.selected_col));
 
-        let ascii_rows = [
-            Row::new([".", ".", ".", ".", "A", "B", "C", "D", ".", ".", ".", ".", ".", ".", ".", ".", ]),
-            Row::new(["E", "F", "G", ".", ".", ".", ".", ".", ".", "K", "E", "I", "T", "H", ".", ".", ]),
-            Row::new([".", ".", ".", ".", ".", ".", ".", ".", ".", ".", ".", "H", "I", "1", "2", "3", ]),
-        ];
+        let ascii_rows = self.convert_table_contents_to_ascii_rows(table_contents);
         let ascii_widths: Vec<Constraint> = (0..16).map(|_|
             Constraint::Length(1)
         ).collect();
@@ -131,5 +127,59 @@ impl App {
         }
 
         Ok(())
+    }
+
+    // -----------------------------------------------------------------------
+
+    fn generate_address_rows(&self, starting_address: usize, table_rows: usize) -> Vec<Row<'_>> {
+        (0..table_rows).map(|i|
+            Row::new(vec![format!("{:08X}:", starting_address + 16 * i)]))
+        .collect()
+    }
+
+    // -----------------------------------------------------------------------
+
+    fn get_table_contents(&self, starting_address: usize, table_rows: usize) -> &[u8] {
+        &self.fake_file_contents[starting_address..(starting_address + 16 * table_rows)]
+    }
+
+    // -----------------------------------------------------------------------
+
+    fn convert_table_contents_to_hex_rows(&self, table_contents: &[u8]) -> Vec<Row<'_>> {
+        let mut hex_rows: Vec<Row> = Vec::new();
+        for i in (0..table_contents.len()).step_by(16) {
+            hex_rows.push(
+                Row::new(
+                    table_contents[i..(i + 16)].iter()
+                        .map(|byte| format!("{:02X}", byte))
+                        .collect::<Vec<String>>()
+                )
+            );
+        }
+
+        hex_rows
+    }
+
+    // -----------------------------------------------------------------------
+
+    fn convert_table_contents_to_ascii_rows(&self, table_contents: &[u8]) -> Vec<Row<'_>> {
+        let mut ascii_rows: Vec<Row> = Vec::new();
+        for i in (0..table_contents.len()).step_by(16) {
+            ascii_rows.push(
+                Row::new(
+                    table_contents[i..(i + 16)].iter()
+                        .map(|byte|
+                            if (32..127).contains(byte) {
+                                (*byte as char).to_string()
+                            } else {
+                                String::from(".")
+                            }
+                        )
+                        .collect::<Vec<String>>()
+                )
+            );
+        }
+
+        ascii_rows
     }
 }

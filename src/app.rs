@@ -49,6 +49,7 @@ impl App {
         let clamped_area = Rect::new(area.x, area.y, area.width, area.height.min(256));
 
         let main_block = Block::bordered()
+            .title_bottom(Line::from(format!(" <h/j/k/l> left/down/up/right | <g> top | <G> bottom | <q/Esc> quit ")).centered())
             .title(Line::from(format!(" {} - {} ", self.program_file_name, self.file_name)).centered());
         let layout = Layout::default()
             .direction(Direction::Horizontal)
@@ -132,7 +133,7 @@ impl App {
     fn handle_events(&mut self) -> io::Result<()>{
         if let Some(key) = event::read()?.as_key_event() {
             match key.code {
-                KeyCode::Esc => self.is_running = false,
+                KeyCode::Esc | KeyCode::Char('q') => self.is_running = false,
                 KeyCode::Char('k') => self.change_focused_address(-16),
                 KeyCode::Char('j') => self.change_focused_address(16),
                 KeyCode::Char('h') => self.change_focused_address(-1),

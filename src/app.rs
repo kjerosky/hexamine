@@ -62,8 +62,20 @@ impl App {
             .split(main_block.inner(clamped_area));
 
         //todo set the starting address to make the focused address at the center vertically, when possible
-        let starting_address = self.focused_address & (!0b1111);
         let table_rows = layout[2].height as usize;
+        let center_table_row = table_rows / 2;
+        let base_row_address_for_focused_address = self.focused_address & (!0b1111);
+        let focused_address_row = base_row_address_for_focused_address / 16;
+        let max_base_row_address_for_file = (self.fake_file_contents.len() - 1) & (!0b1111);
+        let max_row_for_file = max_base_row_address_for_file / 16;
+
+        let starting_address = if focused_address_row < center_table_row {
+            0
+        } else if max_row_for_file - center_table_row < focused_address_row {
+            (max_row_for_file - table_rows + 1) * 16
+        } else {
+            (focused_address_row - center_table_row) * 16
+        };
         let table_contents = self.get_table_contents(starting_address, table_rows);
 
         let relative_focused_address = self.focused_address - starting_address;

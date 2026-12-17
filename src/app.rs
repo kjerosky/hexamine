@@ -98,7 +98,7 @@ impl App {
 
         let address_table = Table::new(address_rows, address_widths);
 
-        let hex_rows = self.convert_table_contents_to_hex_rows(table_contents);
+        let hex_rows = self.convert_table_contents_to_hex_rows(&table_contents);
         let hex_widths: Vec<Constraint> = (0..16).map(|_| {
             Constraint::Length(2)
         }).collect();
@@ -109,7 +109,7 @@ impl App {
         let mut hex_table_state = TableState::default()
             .with_selected_cell((focused_row, focused_column));
 
-        let ascii_rows = self.convert_table_contents_to_ascii_rows(table_contents);
+        let ascii_rows = self.convert_table_contents_to_ascii_rows(&table_contents);
         let ascii_widths: Vec<Constraint> = (0..16).map(|_|
             Constraint::Length(1)
         ).collect();
@@ -137,6 +137,8 @@ impl App {
                 KeyCode::Char('j') => self.change_focused_address(16),
                 KeyCode::Char('h') => self.change_focused_address(-1),
                 KeyCode::Char('l') => self.change_focused_address(1),
+                KeyCode::Char('G') => self.focused_address = self.file_accessor.size() - 1,
+                KeyCode::Char('g') => self.focused_address = 0,
                 _ => {},
             };
         }
@@ -163,14 +165,17 @@ impl App {
 
     // -----------------------------------------------------------------------
 
-    fn get_table_contents(&self, starting_address: usize, table_rows: usize) -> &[u8] {
+    fn get_table_contents(&mut self, starting_address: usize, table_rows: usize) -> Vec<u8> {
         let ending_address = self.file_accessor.size().min(starting_address + 16 * table_rows);
-        self.file_accessor.get_contents(starting_address..ending_address)
+
+        Vec::from(
+            self.file_accessor.get_contents(starting_address..ending_address)
+        )
     }
 
     // -----------------------------------------------------------------------
 
-    fn convert_table_contents_to_hex_rows(&self, table_contents: &[u8]) -> Vec<Row<'_>> {
+    fn convert_table_contents_to_hex_rows(&self, table_contents: &Vec<u8>) -> Vec<Row<'_>> {
         let mut hex_rows: Vec<Row> = Vec::new();
         for row_start_index in (0..table_contents.len()).step_by(16) {
             let row_end_index = table_contents.len().min(row_start_index + 16);
@@ -188,7 +193,7 @@ impl App {
 
     // -----------------------------------------------------------------------
 
-    fn convert_table_contents_to_ascii_rows(&self, table_contents: &[u8]) -> Vec<Row<'_>> {
+    fn convert_table_contents_to_ascii_rows(&self, table_contents: &Vec<u8>) -> Vec<Row<'_>> {
         let mut ascii_rows: Vec<Row> = Vec::new();
         for row_start_index in (0..table_contents.len()).step_by(16) {
             let row_end_index = table_contents.len().min(row_start_index + 16);

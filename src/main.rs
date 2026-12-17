@@ -1,4 +1,5 @@
 mod app;
+mod file_accessor;
 
 use std::{env, path::Path, process::ExitCode};
 
@@ -17,12 +18,16 @@ fn main() -> ExitCode {
 
     let file_path = &args[1];
     let path = Path::new(file_path);
+    let file_size = path.metadata().unwrap().len();
     if !path.exists() {
         eprintln!("[ERROR] \"{file_path}\" does not exist!");
         return ExitCode::FAILURE;
     } else if !path.is_file() {
         eprintln!("[ERROR] \"{file_path}\" is not a file!");
         return ExitCode::FAILURE;
+    } else if file_size == 0 {
+        eprintln!("[INFO] \"{file_path}\" is an empty file, so it will not be opened.");
+        return ExitCode::SUCCESS;
     }
 
     match App::start(program_file_name, file_path) {

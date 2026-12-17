@@ -3,13 +3,14 @@ use std::{io, path::Path};
 use crossterm::event::{self, KeyCode};
 use ratatui::{DefaultTerminal, Frame, layout::{Constraint, Direction, Layout, Rect}, style::{Modifier, Style}, text::Line, widgets::{Block, Row, Table, TableState}};
 
+use crate::file_accessor::FileAccessor;
+
 pub struct App {
     program_file_name: String,
-    file_path: String,
     file_name: String,
     is_running: bool,
     focused_address: usize,
-    fake_file_contents: Vec<u8>,
+    file_accessor: FileAccessor,
 }
 
 impl App {
@@ -20,11 +21,10 @@ impl App {
 
         let mut app = App {
             program_file_name: String::from(program_file_name),
-            file_path: String::from(file_path),
             file_name,
             is_running: true,
             focused_address: 0,
-            fake_file_contents: (0..4096).map(|i| (i % 256) as u8).collect(),
+            file_accessor: FileAccessor::open(file_path),
         };
 
         ratatui::run(|terminal| app.run(terminal))
@@ -65,10 +65,11 @@ impl App {
         let center_table_row = table_rows / 2;
         let base_row_address_for_focused_address = self.focused_address & (!0b1111);
         let focused_address_row = base_row_address_for_focused_address / 16;
-        let max_base_row_address_for_file = (self.fake_file_contents.len() - 1) & (!0b1111);
+        let max_base_row_address_for_file = (self.file_accessor.size() - 1) & (!0b1111);
         let max_row_for_file = max_base_row_address_for_file / 16;
         let do_file_contents_fit_on_screen = max_row_for_file + 1 <= table_rows;
 
+        //todo recheck this logic to see if it needs cleaned up and/or simplified
         let starting_address = if do_file_contents_fit_on_screen || focused_address_row < center_table_row {
             0
         } else if max_row_for_file - center_table_row < focused_address_row {
@@ -147,8 +148,8 @@ impl App {
 
     fn change_focused_address(&mut self, delta: isize) {
         self.focused_address = self.focused_address.saturating_add_signed(delta);
-        if self.focused_address >= self.fake_file_contents.len() {
-            self.focused_address = self.fake_file_contents.len() - 1;
+        if self.focused_address >= self.file_accessor.size() {
+            self.focused_address = self.file_accessor.size() - 1;
         }
     }
 
@@ -163,8 +164,8 @@ impl App {
     // -----------------------------------------------------------------------
 
     fn get_table_contents(&self, starting_address: usize, table_rows: usize) -> &[u8] {
-        let ending_address = self.fake_file_contents.len().min(starting_address + 16 * table_rows);
-        &self.fake_file_contents[starting_address..ending_address]
+        let ending_address = self.file_accessor.size().min(starting_address + 16 * table_rows);
+        self.file_accessor.get_contents(starting_address..ending_address)
     }
 
     // -----------------------------------------------------------------------

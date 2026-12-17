@@ -61,15 +61,15 @@ impl App {
             ])
             .split(main_block.inner(clamped_area));
 
-        //todo set the starting address to make the focused address at the center vertically, when possible
         let table_rows = layout[2].height as usize;
         let center_table_row = table_rows / 2;
         let base_row_address_for_focused_address = self.focused_address & (!0b1111);
         let focused_address_row = base_row_address_for_focused_address / 16;
         let max_base_row_address_for_file = (self.fake_file_contents.len() - 1) & (!0b1111);
         let max_row_for_file = max_base_row_address_for_file / 16;
+        let do_file_contents_fit_on_screen = max_row_for_file + 1 <= table_rows;
 
-        let starting_address = if focused_address_row < center_table_row {
+        let starting_address = if do_file_contents_fit_on_screen || focused_address_row < center_table_row {
             0
         } else if max_row_for_file - center_table_row < focused_address_row {
             (max_row_for_file - table_rows + 1) * 16
@@ -91,7 +91,8 @@ impl App {
             ])
             .areas(layout[0]);
 
-        let address_rows = self.generate_address_rows(starting_address, table_rows);
+        let address_rows_count = table_rows.min(max_row_for_file + 1);
+        let address_rows = self.generate_address_rows(starting_address, address_rows_count);
         let address_widths = [Constraint::Length(9)];
 
         let address_table = Table::new(address_rows, address_widths);
@@ -153,8 +154,8 @@ impl App {
 
     // -----------------------------------------------------------------------
 
-    fn generate_address_rows(&self, starting_address: usize, table_rows: usize) -> Vec<Row<'_>> {
-        (0..table_rows).map(|i|
+    fn generate_address_rows(&self, starting_address: usize, row_count: usize) -> Vec<Row<'_>> {
+        (0..row_count).map(|i|
             Row::new(vec![format!("{:08X}:", starting_address + 16 * i)]))
         .collect()
     }
@@ -162,17 +163,19 @@ impl App {
     // -----------------------------------------------------------------------
 
     fn get_table_contents(&self, starting_address: usize, table_rows: usize) -> &[u8] {
-        &self.fake_file_contents[starting_address..(starting_address + 16 * table_rows)]
+        let ending_address = self.fake_file_contents.len().min(starting_address + 16 * table_rows);
+        &self.fake_file_contents[starting_address..ending_address]
     }
 
     // -----------------------------------------------------------------------
 
     fn convert_table_contents_to_hex_rows(&self, table_contents: &[u8]) -> Vec<Row<'_>> {
         let mut hex_rows: Vec<Row> = Vec::new();
-        for i in (0..table_contents.len()).step_by(16) {
+        for row_start_index in (0..table_contents.len()).step_by(16) {
+            let row_end_index = table_contents.len().min(row_start_index + 16);
             hex_rows.push(
                 Row::new(
-                    table_contents[i..(i + 16)].iter()
+                    table_contents[row_start_index..row_end_index].iter()
                         .map(|byte| format!("{:02X}", byte))
                         .collect::<Vec<String>>()
                 )
@@ -186,10 +189,11 @@ impl App {
 
     fn convert_table_contents_to_ascii_rows(&self, table_contents: &[u8]) -> Vec<Row<'_>> {
         let mut ascii_rows: Vec<Row> = Vec::new();
-        for i in (0..table_contents.len()).step_by(16) {
+        for row_start_index in (0..table_contents.len()).step_by(16) {
+            let row_end_index = table_contents.len().min(row_start_index + 16);
             ascii_rows.push(
                 Row::new(
-                    table_contents[i..(i + 16)].iter()
+                    table_contents[row_start_index..row_end_index].iter()
                         .map(|byte|
                             if (32..127).contains(byte) {
                                 (*byte as char).to_string()

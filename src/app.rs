@@ -8,8 +8,7 @@ pub struct App {
     file_path: String,
     file_name: String,
     is_running: bool,
-    selected_row: usize,
-    selected_col: usize,
+    focused_address: usize,
     fake_file_contents: Vec<u8>,
 }
 
@@ -24,8 +23,7 @@ impl App {
             file_path: String::from(file_path),
             file_name,
             is_running: true,
-            selected_row: 0,
-            selected_col: 0,
+            focused_address: 0,
             fake_file_contents: (0..4096).map(|i| (i % 256) as u8).collect(),
         };
 
@@ -63,11 +61,14 @@ impl App {
             ])
             .split(main_block.inner(clamped_area));
 
-        //todo use the correct starting address here
-        let focused_address: usize = 0;
-        let starting_address = focused_address & (!0b1111);
+        //todo set the starting address to make the focused address at the center vertically, when possible
+        let starting_address = self.focused_address & (!0b1111);
         let table_rows = layout[2].height as usize;
         let table_contents = self.get_table_contents(starting_address, table_rows);
+
+        let relative_focused_address = self.focused_address - starting_address;
+        let focused_row = relative_focused_address / 16;
+        let focused_column = relative_focused_address % 16;
 
         // We need this extra inner layout so we can right-align the address table.
         let [_, address_area] = Layout::default()
@@ -92,7 +93,7 @@ impl App {
             .cell_highlight_style(Style::default().add_modifier(Modifier::REVERSED));
 
         let mut hex_table_state = TableState::default()
-            .with_selected_cell((self.selected_row, self.selected_col));
+            .with_selected_cell((focused_row, focused_column));
 
         let ascii_rows = self.convert_table_contents_to_ascii_rows(table_contents);
         let ascii_widths: Vec<Constraint> = (0..16).map(|_|
@@ -104,7 +105,7 @@ impl App {
             .cell_highlight_style(Style::default().add_modifier(Modifier::REVERSED));
 
         let mut ascii_table_state = TableState::default()
-            .with_selected_cell((self.selected_row, self.selected_col));
+            .with_selected_cell((focused_row, focused_column));
 
         frame.render_widget(main_block, clamped_area);
         frame.render_widget(address_table, address_area);
@@ -118,15 +119,24 @@ impl App {
         if let Some(key) = event::read()?.as_key_event() {
             match key.code {
                 KeyCode::Esc => self.is_running = false,
-                KeyCode::Char('k') => self.selected_row -= 1,
-                KeyCode::Char('j') => self.selected_row += 1,
-                KeyCode::Char('h') => self.selected_col -= 1,
-                KeyCode::Char('l') => self.selected_col += 1,
+                KeyCode::Char('k') => self.change_focused_address(-16),
+                KeyCode::Char('j') => self.change_focused_address(16),
+                KeyCode::Char('h') => self.change_focused_address(-1),
+                KeyCode::Char('l') => self.change_focused_address(1),
                 _ => {},
             };
         }
 
         Ok(())
+    }
+
+    // -----------------------------------------------------------------------
+
+    fn change_focused_address(&mut self, delta: isize) {
+        self.focused_address = self.focused_address.saturating_add_signed(delta);
+        if self.focused_address >= self.fake_file_contents.len() {
+            self.focused_address = self.fake_file_contents.len() - 1;
+        }
     }
 
     // -----------------------------------------------------------------------

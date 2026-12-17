@@ -1,13 +1,16 @@
 use std::{io, path::Path};
 
 use crossterm::event::{self, KeyCode};
-use ratatui::{DefaultTerminal, Frame, text::Line, widgets::Block};
+use ratatui::{DefaultTerminal, Frame, layout::{Constraint, Rect}, style::{Modifier, Style}, text::Line, widgets::{Block, Row, Table, TableState}};
 
 pub struct App {
     program_file_name: String,
     file_path: String,
     file_name: String,
     is_running: bool,
+    table_state: TableState,
+    selected_row: usize,
+    selected_col: usize,
 }
 
 impl App {
@@ -21,6 +24,9 @@ impl App {
             file_path: String::from(file_path),
             file_name,
             is_running: true,
+            table_state: TableState::default().with_selected_cell((0, 0)),
+            selected_row: 0,
+            selected_col: 0,
         };
 
         ratatui::run(|terminal| app.run(terminal))
@@ -40,13 +46,26 @@ impl App {
     // -----------------------------------------------------------------------
 
     fn render(&mut self, frame: &mut Frame) {
-        //todo
-        frame.render_widget(
-            Block::bordered()
-                .title(Line::from(format!(" {} - {} ", self.program_file_name, self.file_name)).centered())
-            ,
-            frame.area()
-        );
+        //todo cleanup and do a real implementation from the file content
+        let rows = vec![
+            Row::new(vec!["00", "01", "02", "03", "04", "05", "06", "07", "08", "09", "0A", "0B", "0C", "0D", "0E", "0F"]),
+            Row::new(vec!["10", "11", "12", "13", "14", "15", "16", "17", "18", "19", "1A", "1B", "1C", "1D", "1E", "1F"]),
+            Row::new(vec!["20", "21", "22", "23", "24", "25", "26", "27", "28", "29", "2A", "2B", "2C", "2D", "2E", "2F"]),
+        ];
+        let widths: Vec<Constraint> = (0..16).map(|_| {
+            Constraint::Length(2)
+        }).collect();
+        let main_block = Block::bordered()
+            .title(Line::from(format!(" {} - {} ", self.program_file_name, self.file_name)).centered());
+        let table = Table::new(rows, widths)
+            .block(main_block)
+            .cell_highlight_style(Style::default().add_modifier(Modifier::REVERSED));
+
+        self.table_state = self.table_state.with_selected_cell((self.selected_row, self.selected_col));
+
+        let area = frame.area();
+        let clamped_area = Rect::new(area.x, area.y, area.width, area.height.min(40));
+        frame.render_stateful_widget(table, clamped_area, &mut self.table_state);
     }
 
     // -----------------------------------------------------------------------
@@ -55,6 +74,10 @@ impl App {
         if let Some(key) = event::read()?.as_key_event() {
             match key.code {
                 KeyCode::Esc => self.is_running = false,
+                KeyCode::Char('k') => self.selected_row -= 1,
+                KeyCode::Char('j') => self.selected_row += 1,
+                KeyCode::Char('h') => self.selected_col -= 1,
+                KeyCode::Char('l') => self.selected_col += 1,
                 _ => {},
             };
         }

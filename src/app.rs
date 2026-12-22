@@ -1,9 +1,15 @@
 use std::{io, path::Path};
 
-use crossterm::event::{self, KeyCode};
-use ratatui::{DefaultTerminal, Frame, layout::{Constraint, Direction, Layout, Rect}, style::{Modifier, Style}, text::Line, widgets::{Block, Row, Table, TableState}};
+use crossterm::event::{self, KeyCode, KeyModifiers};
+use ratatui::{DefaultTerminal, Frame, layout::{Constraint, Direction, Layout, Rect}, style::{Color, Modifier, Style, Styled, Stylize}, text::Line, widgets::{Block, Clear, Paragraph, Row, Table, TableState}};
 
 use crate::file_accessor::FileAccessor;
+
+#[derive(PartialEq)]
+enum AppState {
+    View,
+    InputGoToAddress,
+}
 
 pub struct App {
     program_file_name: String,
@@ -11,6 +17,8 @@ pub struct App {
     is_running: bool,
     focused_address: usize,
     file_accessor: FileAccessor,
+    state: AppState,
+    address_input: String,
 }
 
 impl App {
@@ -25,6 +33,8 @@ impl App {
             is_running: true,
             focused_address: 0,
             file_accessor: FileAccessor::open(file_path),
+            state: AppState::View,
+            address_input: String::new(),
         };
 
         ratatui::run(|terminal| app.run(terminal))
@@ -49,7 +59,7 @@ impl App {
         let clamped_area = Rect::new(area.x, area.y, area.width, area.height.min(256));
 
         let main_block = Block::bordered()
-            .title_bottom(Line::from(format!(" <h/j/k/l> left/down/up/right | <g> top | <G> bottom | <q/Esc> quit ")).centered())
+            .title_bottom(Line::from(format!(" <h/j/k/l> left/down/up/right | <g> top | <G> bottom | <Ctrl+g> go to | <q/Esc> quit ")).centered())
             .title(Line::from(format!(" {} - {} ", self.program_file_name, self.file_name)).centered());
         let layout = Layout::default()
             .direction(Direction::Horizontal)
@@ -126,25 +136,102 @@ impl App {
         frame.render_widget(address_table, address_area);
         frame.render_stateful_widget(hex_table, layout[2], &mut hex_table_state);
         frame.render_stateful_widget(ascii_table, layout[4], &mut ascii_table_state);
+
+        if self.state == AppState::InputGoToAddress {
+            let submit_control_text_style = Style::default().fg(
+                if self.address_input.len() > 0 { Color::White } else { Color::DarkGray }
+            );
+
+            let address_input_style = Style::default().fg(Color::Green);
+            let address_input_block = Block::bordered()
+                .border_style(address_input_style)
+                .title_style(address_input_style)
+                .title(Line::from(" Go to hex address... ").centered())
+                .title_bottom(Line::from(vec![
+                    " <Esc> Cancel | ".white(),
+                    "<Enter> Submit ".set_style(submit_control_text_style),
+                ]).centered());
+            let address_input_area = clamped_area.centered(Constraint::Length(40), Constraint::Length(3));
+            frame.render_widget(Clear, address_input_area);
+
+            let input_text = format!("0x{}_", self.address_input);
+            let input_text_content = Paragraph::new(input_text).block(address_input_block);
+            frame.render_widget(input_text_content, address_input_area);
+        }
     }
 
     // -----------------------------------------------------------------------
 
     fn handle_events(&mut self) -> io::Result<()>{
         if let Some(key) = event::read()?.as_key_event() {
-            match key.code {
-                KeyCode::Esc | KeyCode::Char('q') => self.is_running = false,
-                KeyCode::Char('k') => self.change_focused_address(-16),
-                KeyCode::Char('j') => self.change_focused_address(16),
-                KeyCode::Char('h') => self.change_focused_address(-1),
-                KeyCode::Char('l') => self.change_focused_address(1),
-                KeyCode::Char('G') => self.focused_address = self.file_accessor.size() - 1,
-                KeyCode::Char('g') => self.focused_address = 0,
-                _ => {},
+            match self.state {
+                AppState::View => {
+                    match key.code {
+                        KeyCode::Esc | KeyCode::Char('q') => self.is_running = false,
+                        KeyCode::Char('k') => self.change_focused_address(-16),
+                        KeyCode::Char('j') => self.change_focused_address(16),
+                        KeyCode::Char('h') => self.change_focused_address(-1),
+                        KeyCode::Char('l') => self.change_focused_address(1),
+                        KeyCode::Char('G') => self.focused_address = self.file_accessor.size() - 1,
+                        KeyCode::Char('g') => {
+                            if key.modifiers.contains(KeyModifiers::CONTROL) {
+                                self.address_input.clear();
+                                self.state = AppState::InputGoToAddress;
+                            } else {
+                                self.focused_address = 0;
+                            }
+                        },
+                        _ => {},
+                    };
+                },
+                AppState::InputGoToAddress => {
+                    match key.code {
+                        KeyCode::Esc => self.state = AppState::View,
+                        KeyCode::Backspace => _ = self.address_input.pop(),
+                        KeyCode::Enter => {
+                            if self.address_input.len() > 0 {
+                                // Input only allows characters of the regex [0-9a-fA-F], so we can unwrap without issue here.
+                                let target_address = usize::from_str_radix(&self.address_input, 16).unwrap();
+                                self.focused_address = target_address.clamp(0, self.file_accessor.size() - 1);
+
+                                self.state = AppState::View;
+                            }
+                        },
+                        key_code => self.append_to_address_input(key_code),
+                    };
+                },
             };
         }
 
         Ok(())
+    }
+
+    // -----------------------------------------------------------------------
+
+    fn append_to_address_input(&mut self, key_code: KeyCode) {
+        if self.address_input.len() >= 8 {
+            return;
+        }
+
+        match key_code {
+            KeyCode::Char('0') => self.address_input.push('0'),
+            KeyCode::Char('1') => self.address_input.push('1'),
+            KeyCode::Char('2') => self.address_input.push('2'),
+            KeyCode::Char('3') => self.address_input.push('3'),
+            KeyCode::Char('4') => self.address_input.push('4'),
+            KeyCode::Char('5') => self.address_input.push('5'),
+            KeyCode::Char('6') => self.address_input.push('6'),
+            KeyCode::Char('7') => self.address_input.push('7'),
+            KeyCode::Char('8') => self.address_input.push('8'),
+            KeyCode::Char('9') => self.address_input.push('9'),
+            KeyCode::Char('a') | KeyCode::Char('A') => self.address_input.push('A'),
+            KeyCode::Char('b') | KeyCode::Char('B') => self.address_input.push('B'),
+            KeyCode::Char('c') | KeyCode::Char('C') => self.address_input.push('C'),
+            KeyCode::Char('d') | KeyCode::Char('D') => self.address_input.push('D'),
+            KeyCode::Char('e') | KeyCode::Char('E') => self.address_input.push('E'),
+            KeyCode::Char('f') | KeyCode::Char('F') => self.address_input.push('F'),
+            _ => {},
+        };
     }
 
     // -----------------------------------------------------------------------
